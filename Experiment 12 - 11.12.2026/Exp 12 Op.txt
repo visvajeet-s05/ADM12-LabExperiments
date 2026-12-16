@@ -1,0 +1,356 @@
+# ============================================================================
+> # ADM12 Foundation of Data Science using R
+> # Experiment 12 - Maximum Likelihood, Distribution Fitting and Statistical Tests
+> # Data: discoveries, chickwts (built into R); groundbeef (fitdistrplus)
+> # ============================================================================
+> 
+> suppressPackageStartupMessages({
++   library(MASS)
++   library(fitdistrplus)
++   library(boot)
++ })
+> 
+> cat("EXPERIMENT 12 - Maximum Likelihood, Distribution Fitting and Statistical Tests\n")
+EXPERIMENT 12 - Maximum Likelihood, Distribution Fitting and Statistical Tests
+> cat("=============================================================================\n\n")
+=============================================================================
+
+> 
+> # ---- Step 1: Poisson model for yearly discoveries ----
+> 
+> x <- as.vector(discoveries)
+> lambda <- mean(x)
+> 
+> cat("[1] Great discoveries per year, 1860-1959:",
++     length(x), "years\n")
+[1] Great discoveries per year, 1860-1959: 100 years
+> 
+> cat(sprintf(
++   "Mean = %.2f, variance = %.2f (Poisson expects them to be equal)\n",
++   lambda, var(x)
++ ))
+Mean = 3.10, variance = 5.08 (Poisson expects them to be equal)
+> 
+> k <- 0:max(x)
+> obs <- table(factor(x, levels = k))
+> expd <- length(x) * dpois(k, lambda)
+> 
+> oe <- round(
++   rbind(observed = as.vector(obs), expected = expd), 1
++ )
+> colnames(oe) <- k
+> 
+> cat("Years with 0, 1, 2, ... discoveries:\n")
+Years with 0, 1, 2, ... discoveries:
+> print(oe)
+           0  1    2    3    4    5   6   7 8   9  10 11 12
+observed 9.0 12 26.0 20.0 12.0  7.0 6.0 4.0 1 1.0 1.0  0  1
+expected 4.5 14 21.6 22.4 17.3 10.7 5.6 2.5 1 0.3 0.1  0  0
+> 
+> cat(sprintf(
++   "P(more than 6 discoveries in a year) = %.4f\n",
++   ppois(6, lambda, lower.tail = FALSE)
++ ))
+P(more than 6 discoveries in a year) = 0.0388
+> 
+> cat(sprintf(
++   "P(no discovery in a year)             = %.4f\n",
++   dpois(0, lambda)
++ ))
+P(no discovery in a year)             = 0.0450
+> 
+> cat("90% of years have at most",
++     qpois(0.9, lambda), "discoveries\n")
+90% of years have at most 5 discoveries
+> 
+> set.seed(12)
+> sim <- rpois(1000, lambda)
+> 
+> cat(sprintf(
++   "Simulated 1000 Poisson years: mean = %.2f, variance = %.2f\n",
++   mean(sim), var(sim)
++ ))
+Simulated 1000 Poisson years: mean = 3.06, variance = 2.90
+> 
+> bins <- c(0, 1, 2, 3, 4, 5, Inf)
+> 
+> obs_b <- table(cut(x, bins - 0.5, right = FALSE))
+> 
+> p_b <- diff(ppois(c(-1, 0, 1, 2, 3, 4), lambda))
+> p_b <- c(p_b, 1 - sum(p_b))
+> 
+> chi <- sum(
++   (as.vector(obs_b) - length(x) * p_b)^2 /
++     (length(x) * p_b)
++ )
+> 
+> dfree <- length(p_b) - 1 - 1
+> 
+> cat(sprintf(
++   "Chi-square goodness of fit: X2 = %.2f, df = %d, p = %.4f\n",
++   chi, dfree, pchisq(chi, dfree, lower.tail = FALSE)
++ ))
+Chi-square goodness of fit: X2 = 7.56, df = 4, p = 0.1090
+> 
+> barplot(
++   rbind(as.vector(obs), expd),
++   beside = TRUE,
++   names.arg = k,
++   col = c("steelblue", "grey80"),
++   legend.text = c("observed", "Poisson expected"),
++   args.legend = list(bty = "n"),
++   xlab = "Discoveries in a year",
++   ylab = "Years",
++   main = "Discoveries per year vs Poisson model"
++ )
+> 
+> # ---- Step 2: Maximum likelihood for Gamma distribution ----
+> 
+> data(groundbeef, package = "fitdistrplus")
+> 
+> s <- groundbeef$serving
+> 
+> cat("\n[2] Ground-beef serving sizes (g):",
++     length(s), "servings\n")
+
+[2] Ground-beef serving sizes (g): 254 servings
+> 
+> print(summary(s))
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+  10.00   50.00   79.00   73.65  100.00  200.00 
+> 
+> negll <- function(par) {
++   -sum(dgamma(s, shape = par[1], rate = par[2], log = TRUE))
++ }
+> 
+> start <- c(
++   shape = mean(s)^2 / var(s),
++   rate = mean(s) / var(s)
++ )
+> 
+> opt <- optim(
++   start,
++   negll,
++   method = "L-BFGS-B",
++   lower = c(1e-6, 1e-6),
++   hessian = TRUE
++ )
+> 
+> se <- sqrt(diag(solve(opt$hessian)))
+> 
+> cat("Method-of-moments start:",
++     round(start, 4), "\n")
+Method-of-moments start: 4.2118 0.0572 
+> 
+> cat("optim() estimates:\n")
+optim() estimates:
+> 
+> print(round(
++   cbind(estimate = opt$par, std_error = se), 5
++ ))
+      estimate std_error
+shape  4.21183   0.35935
+rate   0.05720   0.00518
+> 
+> cat(
++   "Maximised log-likelihood:",
++   round(-opt$value, 3),
++   "| converged:",
++   opt$convergence == 0,
++   "\n"
++ )
+Maximised log-likelihood: -1253.796 | converged: TRUE 
+> 
+> fd <- fitdistr(
++   s,
++   "gamma",
++   start = as.list(start),
++   lower = c(1e-6, 1e-6)
++ )
+> 
+> cat("MASS::fitdistr check:\n")
+MASS::fitdistr check:
+> print(fd)
+      shape         rate    
+  4.211833392   0.057196572 
+ (0.359345474) (0.005181243)
+> 
+> # ---- Step 3: Compare Gamma, Weibull and Log-normal fits ----
+> 
+> f_gamma <- fitdist(s, "gamma")
+> f_weib <- fitdist(s, "weibull")
+> f_lnorm <- fitdist(s, "lnorm")
+> 
+> fits <- list(f_gamma, f_weib, f_lnorm)
+> nm <- c("gamma", "Weibull", "log-normal")
+> 
+> gof <- gofstat(fits, fitnames = nm)
+> 
+> cat("\n[3] Goodness of fit:\n")
+
+[3] Goodness of fit:
+> 
+> print(round(
++   rbind(
++     AIC = gof$aic,
++     BIC = gof$bic,
++     KS_statistic = gof$ks
++   ),
++   4
++ ))
+                 gamma   Weibull log-normal
+AIC          2511.2502 2514.4494  2526.6386
+BIC          2518.3249 2521.5241  2533.7133
+KS_statistic    0.1281    0.1397     0.1493
+> 
+> cat("KS test decision:\n")
+KS test decision:
+> print(gof$kstest)
+     gamma    Weibull log-normal 
+"rejected" "rejected" "rejected" 
+> 
+> cat("Best by AIC:",
++     names(which.min(gof$aic)), "\n")
+Best by AIC: gamma 
+> 
+> par(mfrow = c(1, 2))
+> 
+> denscomp(
++   fits,
++   legendtext = nm,
++   main = "Histogram and fitted densities",
++   xlab = "serving (g)"
++ )
+> 
+> qqcomp(
++   fits,
++   legendtext = nm,
++   main = "Q-Q plot"
++ )
+> 
+> par(mfrow = c(1, 1))
+> 
+> # ---- Step 4: Bootstrap confidence interval for the median ----
+> 
+> set.seed(12)
+> 
+> b <- boot(
++   s,
++   statistic = function(d, i) median(d[i]),
++   R = 2000
++ )
+> 
+> cat(
++   "\n[4] Sample median:",
++   median(s),
++   "g | bootstrap SE:",
++   round(sd(b$t), 3),
++   "\n"
++ )
+
+[4] Sample median: 79 g | bootstrap SE: 6.614 
+> 
+> print(boot.ci(b, type = c("perc", "bca")))
+BOOTSTRAP CONFIDENCE INTERVAL CALCULATIONS
+Based on 2000 bootstrap replicates
+
+CALL : 
+boot.ci(boot.out = b, type = c("perc", "bca"))
+
+Intervals : 
+Level     Percentile            BCa          
+95%   (60, 80 )   (60, 80 )  
+Calculations and Intervals on Original Scale
+> 
+> hist(
++   b$t,
++   breaks = 30,
++   col = "lightblue",
++   main = "Bootstrap distribution of the median",
++   xlab = "Median serving size (g)"
++ )
+> 
+> abline(v = median(s), lwd = 2, col = "red")
+> 
+> # ---- Step 5: One-way ANOVA, assumptions and Kruskal-Wallis ----
+> 
+> cat("\n[5] Chick weights by feed:\n")
+
+[5] Chick weights by feed:
+> 
+> print(
++   aggregate(
++     weight ~ feed,
++     data = chickwts,
++     FUN = function(w) c(
++       n = length(w),
++       mean = round(mean(w), 1),
++       sd = round(sd(w), 1)
++     )
++   )
++ )
+       feed weight.n weight.mean weight.sd
+1    casein     12.0       323.6      64.4
+2 horsebean     10.0       160.2      38.6
+3   linseed     12.0       218.8      52.2
+4  meatmeal     11.0       276.9      64.9
+5   soybean     14.0       246.4      54.1
+6 sunflower     12.0       328.9      48.8
+> 
+> fit <- aov(weight ~ feed, data = chickwts)
+> 
+> print(summary(fit))
+            Df Sum Sq Mean Sq F value   Pr(>F)    
+feed         5 231129   46226   15.37 5.94e-10 ***
+Residuals   65 195556    3009                     
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+> 
+> cat("Normality of residuals:\n")
+Normality of residuals:
+> print(shapiro.test(residuals(fit)))
+
+	Shapiro-Wilk normality test
+
+data:  residuals(fit)
+W = 0.98616, p-value = 0.6272
+
+> 
+> cat("Equal variances:\n")
+Equal variances:
+> print(bartlett.test(weight ~ feed, data = chickwts))
+
+	Bartlett test of homogeneity of variances
+
+data:  weight by feed
+Bartlett's K-squared = 3.2597, df = 5, p-value = 0.66
+
+> 
+> tk <- TukeyHSD(fit)$feed
+> 
+> cat("Tukey HSD - significant pairs (adjusted p < 0.05):\n")
+Tukey HSD - significant pairs (adjusted p < 0.05):
+> 
+> print(round(
++   tk[tk[, "p adj"] < 0.05, ],
++   4
++ ))
+                         diff       lwr      upr  p adj
+horsebean-casein    -163.3833 -232.3469 -94.4198 0.0000
+linseed-casein      -104.8333 -170.5875 -39.0792 0.0002
+soybean-casein       -77.1548 -140.5171 -13.7925 0.0084
+meatmeal-horsebean   116.7091   46.3351 187.0831 0.0001
+soybean-horsebean     86.2286   19.5417 152.9155 0.0042
+sunflower-horsebean  168.7167   99.7531 237.6802 0.0000
+sunflower-linseed    110.1667   44.4125 175.9208 0.0001
+sunflower-soybean     82.4881   19.1258 145.8504 0.0039
+> 
+> cat("Non-parametric check:\n")
+Non-parametric check:
+> print(kruskal.test(weight ~ feed, data = chickwts))
+
+	Kruskal-Wallis rank sum test
+
+data:  weight by feed
+Kruskal-Wallis chi-squared = 37.343, df = 5, p-value =
+5.113e-07
